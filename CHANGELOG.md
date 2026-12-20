@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.0
+
+- Bus-only mode: with `DISCORD_BOT_TOKEN` unset and `FLEET_BUS_DISABLED=0`, the plugin skips the Discord login, lists and accepts only the bus tools, and declares the channel capability without the Discord-authenticated permission relay. A bus that cannot start is fatal in this mode. Without a token and without the bus opt-in, startup still refuses. For bus-only agents such as Fernando's workstation session (dehazer).
+
 ## 0.11.1
 
 - Audit manifest trust snapshots and reload changed allowlists without restarting the bus runtime.
