@@ -144,7 +144,7 @@ the existing Discord path running unchanged.
 | `FLEET_BUS_RATE_PER_SUBJECT` | `120` | Max envelopes per subject per window |
 | `FLEET_BUS_RATE_PER_SESSION_INJECT` | `30` | Max injections per session per window (runaway-turn cap) |
 | `FLEET_CODEX_BOTS` | `chis,helm,myc,ohm,vec` | Comma-separated peer bots whose runtime is `codex-container` (recognizes `<BUS>` extract prose). Sets `bus_request`'s `text_message` reply-hint routing. |
-| `FLEET_CLAUDE_BOTS` | `deet,kat,koi,luna,optimus` | Comma-separated peer bots whose runtime is Claude Code (replies via the `bus_reply` MCP tool). Recipients absent from both lists get a protocol-neutral hint. |
+| `FLEET_CLAUDE_BOTS` | `deet,dehazer,kat,koi,luna,optimus` | Comma-separated peer bots whose runtime is Claude Code (replies via the `bus_reply` MCP tool). Recipients absent from both lists get a protocol-neutral hint. |
 
 ### Bus-only mode
 

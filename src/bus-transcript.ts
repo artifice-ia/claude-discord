@@ -6,7 +6,8 @@
  * this file exists so a local viewer (e.g. dehazer's bar widget, 2026-12-20) can
  * show who said what. It holds the plain text of bus traffic, so:
  *
- * - The target is opened ONCE, O_APPEND|O_CREAT|O_NOFOLLOW|O_NONBLOCK, mode 0600.
+ * - The target is opened ONCE, O_RDWR|O_APPEND|O_CREAT|O_NOFOLLOW|O_NONBLOCK, mode 0600
+ *   (read access only to check the last byte for a line torn before a restart).
  *   The descriptor must be a regular file owned by this process's uid; it is then
  *   fchmod'ed 0600 and every line is written through that same descriptor. A
  *   symlink, directory, FIFO, device or foreign-owned file is refused WITHOUT being
@@ -22,11 +23,14 @@
  * - `ts` is when the line was written; `envelope_ts` is the envelope's own
  *   timestamp (for outbound, the publish time, even when the line is written
  *   later, after a waited reply or a timeout).
+ * - Each line is written whole: a short write (possible on a nonblocking
+ *   descriptor) is continued until the full line is out. EAGAIN, or a write that
+ *   makes no progress, abandons the rest of that line and counts as a failure.
  * - A write failure is logged once per burst and never breaks the bus.
  *
  * Payloads are untrusted peer input: consumers must render them as plain text.
  */
-import { closeSync, constants, fchmodSync, fstatSync, openSync, writeSync } from 'node:fs'
+import { closeSync, constants, fchmodSync, fstatSync, openSync, readSync, writeSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 
 export const DEFAULT_TRANSCRIPT_PAYLOAD_CAP = 16 * 1024
@@ -49,6 +53,30 @@ export interface TranscriptExtra {
   outcome?: string
 }
 
+/** Writes bytes from `buf` at `offset`, returning how many were written (fs.writeSync shape). */
+export type TranscriptWriter = (fd: number, buf: Buffer, offset: number, length: number) => number
+
+const defaultWriter: TranscriptWriter = (fd, buf, offset, length) => writeSync(fd, buf, offset, length)
+
+/**
+ * Write all of `buf`, continuing after short writes. On failure (a thrown write,
+ * or one that makes no progress) the error carries `written`: the bytes that DID
+ * land, so the caller knows whether it left a torn line.
+ */
+export function writeFully(write: TranscriptWriter, fd: number, buf: Buffer): void {
+  let offset = 0
+  while (offset < buf.length) {
+    let n: number
+    try {
+      n = write(fd, buf, offset, buf.length - offset)
+    } catch (error) {
+      throw Object.assign(error instanceof Error ? error : new Error(String(error)), { written: offset })
+    }
+    if (!(n > 0)) throw Object.assign(new Error(`write made no progress (${offset}/${buf.length} bytes)`), { written: offset })
+    offset += n
+  }
+}
+
 export interface BusTranscript {
   readonly path: string
   record(dir: 'in' | 'out', envelope: TranscriptEnvelope, extra?: TranscriptExtra): void
@@ -67,6 +95,7 @@ export function createBusTranscript(
   path: string | undefined,
   logger: (message: string) => void,
   payloadCap: number = DEFAULT_TRANSCRIPT_PAYLOAD_CAP,
+  write: TranscriptWriter = defaultWriter,
 ): BusTranscript | null {
   if (path === undefined || path.trim() === '') return null
   if (!isAbsolute(path)) throw new Error(`FLEET_BUS_TRANSCRIPT_PATH must be an absolute path, got ${JSON.stringify(path)}`)
@@ -74,7 +103,7 @@ export function createBusTranscript(
   try {
     fd = openSync(
       path,
-      constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+      constants.O_RDWR | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW | constants.O_NONBLOCK,
       0o600,
     )
   } catch (error) {
@@ -88,6 +117,15 @@ export function createBusTranscript(
   }
   fchmodSync(fd, 0o600)
   let failing = false
+  // A line torn before a restart: if the file does not end in a newline, the next
+  // record starts on a fresh line (Myc, PR #58).
+  let torn = false
+  if (st.size > 0) {
+    const last = Buffer.alloc(1)
+    try {
+      if (readSync(fd, last, 0, 1, st.size - 1) === 1 && last[0] !== 0x0a) torn = true
+    } catch {}
+  }
   let closed = false
   return {
     path,
@@ -119,10 +157,15 @@ export function createBusTranscript(
         line.truncated = true
         line.payload_truncated = Buffer.from(encoded, 'utf8').subarray(0, payloadCap).toString('utf8')
       }
+      // After a torn line, start on a fresh line so later lines stay parseable.
+      const prefix = torn ? 1 : 0
       try {
-        writeSync(fd, JSON.stringify(line) + '\n')
+        writeFully(write, fd, Buffer.from((torn ? '\n' : '') + JSON.stringify(line) + '\n', 'utf8'))
         failing = false
+        torn = false
       } catch (error) {
+        const written = (error as { written?: unknown }).written
+        if (typeof written === 'number' && written > 0) torn = written > prefix // only the '\n' landed: torn line closed
         if (!failing) logger(`bus transcript write failed (${path}): ${String(error)}`)
         failing = true
       }

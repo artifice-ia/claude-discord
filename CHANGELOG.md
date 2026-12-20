@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.13.1
+
+- Bus transcript writes each line whole: short writes on the nonblocking descriptor are continued, a write that makes no progress is a failure (not a spin), and a line torn by a mid-line failure (or left torn before a restart, detected from the last byte at open) is terminated so the next line stays parseable. Tests drive these through an injected writer, including log-once-per-burst (Myc, PR #57 follow-up).
+- `dehazer` joins the default `FLEET_CLAUDE_BOTS`, so text messages to it carry the `bus_reply` MCP-tool hint instead of the protocol-neutral one.
+
 ## 0.13.0
 
 - Optional bus transcript (`FLEET_BUS_TRANSCRIPT_PATH`, off by default): a 0600 JSONL record of accepted inbound and published outbound envelopes, with sender claim, routing, and payload capped at 16 KB. The audit log stays metadata-only. For local viewers such as dehazer's bus widget.
