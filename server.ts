@@ -60,7 +60,7 @@ import {
   readOptionalStringArray,
   readRequiredUnknown,
 } from './src/args-validation'
-import { createBusTranscript, type BusTranscript } from './src/bus-transcript'
+import { createBusTranscript, recordBusToolResult, type BusTranscript } from './src/bus-transcript'
 
 const VOICE_TRANSCRIPT_USER_NAME = 'User'
 const SLASH_COMMAND_VOICE_USER_NAME = 'the configured user'
@@ -770,15 +770,6 @@ function visibleTools<T extends { name: string }>(tools: T[]): T[] {
   return BUS_ONLY ? tools.filter(tool => !DISCORD_TOOLS.has(tool.name)) : tools
 }
 
-/** Transcript the envelopes a bus tool published (and a waited reply), if the transcript is on. */
-function recordToolResult(result: unknown): void {
-  if (!busTranscript || typeof result !== 'object' || result === null) return
-  const r = result as { ok?: unknown; envelope?: unknown; reply?: unknown }
-  if (r.ok !== true) return
-  if (typeof r.envelope === 'object' && r.envelope !== null) busTranscript.record('out', r.envelope as object)
-  if (typeof r.reply === 'object' && r.reply !== null) busTranscript.record('in', r.reply as object)
-}
-
 mcp.setRequestHandler(CallToolRequestSchema, async req => {
   const args = (req.params.arguments ?? {}) as Record<string, unknown>
   if (BUS_ONLY && DISCORD_TOOLS.has(req.params.name)) {
@@ -925,7 +916,7 @@ mcp.setRequestHandler(CallToolRequestSchema, async req => {
           payload = appendReplyHint(payload, hint)
         }
         const result = await fleetBus.bus.request({ to, kind, payload, wait, timeoutMs, force })
-        recordToolResult(result)
+        recordBusToolResult(busTranscript, 'bus_request', result)
         return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] }
       }
       case 'bus_reply': {
@@ -933,7 +924,7 @@ mcp.setRequestHandler(CallToolRequestSchema, async req => {
         if (!replied.isError && busTranscript) {
           try {
             const first = replied.content?.[0]
-            if (first && first.type === 'text') recordToolResult(JSON.parse(first.text))
+            if (first && first.type === 'text') recordBusToolResult(busTranscript, 'bus_reply', JSON.parse(first.text))
           } catch {}
         }
         return replied
@@ -985,7 +976,7 @@ function shutdown(): void {
   setTimeout(() => process.exit(0), 2000)
   void Promise.allSettled([
     Promise.resolve(client.destroy()),
-    fleetBus?.stop() ?? Promise.resolve(),
+    (fleetBus?.stop() ?? Promise.resolve()).finally(() => busTranscript?.close()),
   ]).finally(() => process.exit(0))
 }
 process.stdin.on('end', shutdown)

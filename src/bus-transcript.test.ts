@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'bun:test'
-import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createBusTranscript } from './bus-transcript'
+import { createBusTranscript, recordBusToolResult } from './bus-transcript'
 
 function tmp(): string {
   return mkdtempSync(join(tmpdir(), 'bus-transcript-'))
@@ -71,16 +72,156 @@ describe('bus transcript', () => {
     }
   })
 
-  test('a write failure is logged once and never throws', () => {
+  test('after close(), record is a silent no-op (shutdown never throws)', () => {
     const dir = tmp()
     try {
       const logs: string[] = []
-      const t = createBusTranscript(join(dir, 'missing-dir', 't.jsonl'), m => { logs.push(m) })!
-      expect(() => { t.record('in', env('a')); t.record('in', env('b')) }).not.toThrow()
-      expect(logs.length).toBe(1)
-      expect(logs[0]).toContain('bus transcript write failed')
+      const path = join(dir, 't.jsonl')
+      const t = createBusTranscript(path, m => { logs.push(m) })!
+      t.close()
+      expect(() => { t.record('in', env('a')); t.close() }).not.toThrow()
+      expect(readFileSync(path, 'utf8')).toBe('')
+      expect(logs).toEqual([])
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
+  })
+
+  test('a symlink target is refused and left untouched', () => {
+    const dir = tmp()
+    try {
+      const real = join(dir, 'real.txt')
+      writeFileSync(real, 'keep')
+      chmodSync(real, 0o644)
+      const link = join(dir, 'link.jsonl')
+      symlinkSync(real, link)
+      expect(() => createBusTranscript(link, () => {})).toThrow('unusable')
+      expect(statSync(real).mode & 0o777).toBe(0o644)
+      expect(readFileSync(real, 'utf8')).toBe('keep')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('a directory is refused and its mode is not changed', () => {
+    const dir = tmp()
+    try {
+      const d = join(dir, 'adir')
+      mkdirSync(d, { mode: 0o755 })
+      expect(() => createBusTranscript(d, () => {})).toThrow()
+      expect(statSync(d).mode & 0o777).toBe(0o755)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('a FIFO is refused without blocking', () => {
+    const dir = tmp()
+    try {
+      const fifo = join(dir, 'pipe')
+      expect(spawnSync('mkfifo', [fifo]).status).toBe(0)
+      const start = Date.now()
+      expect(() => createBusTranscript(fifo, () => {})).toThrow()
+      expect(Date.now() - start).toBeLessThan(2000)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('a FIFO WITH a reader attached is still refused (the regular-file check, not just ENXIO)', async () => {
+    const dir = tmp()
+    try {
+      const fifo = join(dir, 'pipe')
+      expect(spawnSync('mkfifo', [fifo]).status).toBe(0)
+      const reader = Bun.spawn(['sh', '-c', `exec cat "${fifo}" >/dev/null`])
+      await new Promise(r => setTimeout(r, 300))
+      try {
+        expect(() => createBusTranscript(fifo, () => {})).toThrow('regular file')
+      } finally {
+        reader.kill()
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('after rotation by rename, lines keep going to the renamed 0600 file', () => {
+    const dir = tmp()
+    try {
+      const path = join(dir, 't.jsonl')
+      const t = createBusTranscript(path, () => {})!
+      t.record('in', env('one'))
+      const rotated = join(dir, 't.jsonl.1')
+      renameSync(path, rotated)
+      writeFileSync(path, '')
+      chmodSync(path, 0o644)
+      t.record('in', env('two'))
+      t.close()
+      expect(lines(rotated).map(l => l.payload)).toEqual(['one', 'two'])
+      expect(readFileSync(path, 'utf8')).toBe('')
+      expect(statSync(rotated).mode & 0o777).toBe(0o600)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('recordBusToolResult (what was actually published)', () => {
+  function withTranscript(fn: (t: ReturnType<typeof createBusTranscript>, path: string) => void) {
+    const dir = tmp()
+    try {
+      const path = join(dir, 't.jsonl')
+      const t = createBusTranscript(path, () => {})
+      fn(t, path)
+      t!.close()
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }
+  const out = { id: 'o1', ts: '2026-12-20T22:00:00.000Z', from: 'luna', to: 'dehazer', kind: 'text_message', payload: { text: 'q' } }
+  const reply = { id: 'r1', from: 'dehazer', to: 'luna', kind: 'result', in_reply_to: 'o1', payload: { text: 'a' } }
+  const read = (path: string) => { try { return lines(path) } catch { return [] } }
+
+  test('a successful request records the send (with its publish ts) and the waited reply', () => {
+    withTranscript((t, path) => {
+      recordBusToolResult(t, 'bus_request', { ok: true, envelope: out, reply })
+      const [a, b] = read(path)
+      expect(a).toMatchObject({ dir: 'out', envelope_id: 'o1', outcome: 'published', envelope_ts: '2026-12-20T22:00:00.000Z' })
+      expect(b).toMatchObject({ dir: 'in', envelope_id: 'r1', from_claim: 'dehazer', in_reply_to: 'o1' })
+    })
+  })
+
+  test('a timed-out request was still published, so it is recorded with that outcome', () => {
+    withTranscript((t, path) => {
+      recordBusToolResult(t, 'bus_request', { ok: false, timed_out: true, envelope: out })
+      expect(read(path)).toEqual([expect.objectContaining({ dir: 'out', outcome: 'timed_out' })])
+    })
+  })
+
+  test('a ledger-overflowed request was published, so it is recorded with that outcome', () => {
+    withTranscript((t, path) => {
+      recordBusToolResult(t, 'bus_request', { ok: false, error: 'claude_discord_adapter_ledger_overflow', envelope: out })
+      expect(read(path)).toEqual([expect.objectContaining({ outcome: 'ledger_overflow' })])
+    })
+  })
+
+  test('validation and publish failures carry an envelope but were never published: not recorded', () => {
+    withTranscript((t, path) => {
+      recordBusToolResult(t, 'bus_request', { ok: false, error: 'invalid_to', envelope: out })
+      recordBusToolResult(t, 'bus_request', { ok: false, error: 'claude_discord_adapter_publish_failed', envelope: out })
+      recordBusToolResult(t, 'bus_reply', { ok: false, error: 'stale_reply_token', envelope: out })
+      expect(read(path)).toEqual([])
+    })
+  })
+
+  test('a published bus_reply is recorded', () => {
+    withTranscript((t, path) => {
+      recordBusToolResult(t, 'bus_reply', { ok: true, envelope: { ...out, kind: 'result' } })
+      expect(read(path)).toEqual([expect.objectContaining({ dir: 'out', kind: 'result', outcome: 'published' })])
+    })
+  })
+
+  test('transcript off means nothing happens', () => {
+    expect(() => recordBusToolResult(null, 'bus_request', { ok: true, envelope: out })).not.toThrow()
   })
 })
