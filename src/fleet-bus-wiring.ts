@@ -411,6 +411,15 @@ export interface BusRuntimeConfig {
   connectFn?: (options: ConnectionOptions) => Promise<NatsConnection>
   /** Test-only: overrides the manifest refresh throttle. Pass 0 to disable. */
   manifestCheckIntervalMs?: number
+  /**
+   * Called once if the supervisor loop ends WITHOUT stop() having been asked
+   * for it: 'error' on an unrecoverable run() rejection, 'clean' if run()
+   * resolved on its own. A deliberate stop() never fires it. server.ts uses
+   * this in bus-only mode, where a dead supervisor would leave a process with
+   * no surface at all. Connect failures are not supervisor exits: the loop
+   * retries those, so a broker blip never reaches this hook.
+   */
+  onSupervisorExit?: (outcome: 'clean' | 'error', error?: unknown) => void
 }
 
 export class BusRuntime {
@@ -418,6 +427,7 @@ export class BusRuntime {
   readonly rateLimiters: CountingRateLimiters
   readonly bus: FleetBus
   private supervisorPromise?: Promise<void>
+  private stopRequested = false
   state: BusState = 'starting'
   injectionsDelivered = 0
   injectionsFailed = 0
@@ -492,16 +502,19 @@ export class BusRuntime {
     this.supervisorPromise = this.bus.run().then(
       () => {
         this.state = 'stopping'
+        if (!this.stopRequested) this.config.onSupervisorExit?.('clean')
       },
       error => {
         this.state = 'error'
         this.lastError = String(error)
         this.config.logger(`supervisor exited with error: ${String(error)}`)
+        if (!this.stopRequested) this.config.onSupervisorExit?.('error', error)
       },
     )
   }
 
   async stop(): Promise<void> {
+    this.stopRequested = true
     this.state = 'stopping'
     await this.bus.stop()
     if (this.supervisorPromise) await this.supervisorPromise.catch(() => {})

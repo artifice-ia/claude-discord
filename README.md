@@ -160,6 +160,11 @@ session with no Discord bot of its own: leave `DISCORD_BOT_TOKEN` unset and set
 - exits non-zero if the bus cannot start (invalid `FLEET_BUS_USER`, unreadable
   token file, storage refusal). With no Discord either, a silently dead bus
   would leave a process with no surface at all.
+- exits non-zero if the bus supervisor ends on its own (an unrecoverable
+  `run()` rejection). A deliberate shutdown never triggers this.
+- keeps retrying an unreachable broker, as in Discord mode: a broker blip or a
+  restart must not kill the agent, so connect failures are never fatal;
+- does not poll the pairing `approved/` directory, which needs a Discord client.
 
 Without a token and without `FLEET_BUS_DISABLED=0`, startup still refuses.
 Inbound frames still need the session started with

@@ -414,3 +414,45 @@ test('status reports audited manifest additions and removals without reconstruct
   expect(audit.filter(e => e.reason === 'fleet_manifest_loaded')).toHaveLength(3)
   expect(audit.filter(e => e.reason === 'fleet_manifest_reload_failed')).toHaveLength(1)
 })
+
+describe('BusRuntime onSupervisorExit (bus-only fatal hook, PR #56)', () => {
+  function runtimeWith(run: () => Promise<void>, onSupervisorExit: (o: 'clean' | 'error', e?: unknown) => void) {
+    const dir = mkdtempSync(join(tmpdir(), 'fleet-bus-exit-'))
+    const manifestPath = join(dir, 'manifest.yaml')
+    writeManifest(manifestPath, ['luna'])
+    const runtime = new BusRuntime(makeConfig({ onSupervisorExit }, manifestPath, join(dir, 'audit.jsonl')))
+    ;(runtime.bus as unknown as { run: () => Promise<void> }).run = run
+    return runtime
+  }
+
+  test('an unrecoverable supervisor rejection fires the hook with the error', async () => {
+    const seen: [string, unknown][] = []
+    const runtime = runtimeWith(() => Promise.reject(new Error('boom')), (o, e) => { seen.push([o, e]) })
+    runtime.start()
+    await new Promise(r => setTimeout(r, 20))
+    expect(seen.length).toBe(1)
+    expect(seen[0][0]).toBe('error')
+    expect(String(seen[0][1])).toContain('boom')
+    expect(runtime.state).toBe('error')
+  })
+
+  test('a supervisor that resolves on its own fires the hook as clean', async () => {
+    const seen: string[] = []
+    const runtime = runtimeWith(() => Promise.resolve(), o => { seen.push(o) })
+    runtime.start()
+    await new Promise(r => setTimeout(r, 20))
+    expect(seen).toEqual(['clean'])
+  })
+
+  test('a deliberate stop() never fires the hook', async () => {
+    const seen: string[] = []
+    let finish!: () => void
+    const runtime = runtimeWith(() => new Promise<void>(r => { finish = r }), o => { seen.push(o) })
+    ;(runtime.bus as unknown as { stop: () => Promise<void> }).stop = async () => { finish() }
+    runtime.start()
+    await runtime.stop()
+    await new Promise(r => setTimeout(r, 20))
+    expect(seen).toEqual([])
+  })
+})
+

@@ -438,7 +438,10 @@ function checkApprovals(): void {
   }
 }
 
-if (!STATIC) setInterval(checkApprovals, 5000).unref()
+// Bus-only mode has no Discord client: polling would fetch through a client
+// that never logged in and delete the approval marker on the failure, losing
+// the confirmation (Myc, PR #56). Leave markers for a Discord-mode run.
+if (!STATIC && !BUS_ONLY) setInterval(checkApprovals, 5000).unref()
 
 // Discord caps messages at 2000 chars (hard limit — larger sends reject).
 // Split long replies, preferring paragraph boundaries when chunkMode is
@@ -1099,6 +1102,19 @@ if (process.env.FLEET_BUS_DISABLED === '0') {
           codexBots: peerRuntimes.codexBots,
           claudeBots: peerRuntimes.claudeBots,
           logger: message => process.stderr.write(`artifice-discord: ${message}\n`),
+          // Bus-only: the supervisor ending on its own leaves no surface, so
+          // exit loudly. Connect failures are retried by the supervisor and
+          // never reach this; a deliberate shutdown never fires it.
+          onSupervisorExit: BUS_ONLY
+            ? (outcome, error) => {
+              if (shuttingDown) return
+              process.stderr.write(
+                `artifice-discord: fatal: bus-only mode and the FleetBus supervisor exited (${outcome})` +
+                  `${error === undefined ? '' : `: ${String(error)}`}\n`,
+              )
+              process.exit(1)
+            }
+            : undefined,
           injectIntoSession: async (frame, _event) => {
             await mcp.notification({
               method: 'notifications/claude/channel',

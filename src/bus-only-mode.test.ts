@@ -14,7 +14,7 @@
 
 import { describe, expect, test } from 'bun:test'
 import { spawn, spawnSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -156,6 +156,42 @@ describe('bus-only mode', () => {
       rmSync(home, { recursive: true, force: true })
     }
   }, 15000)
+
+  test('a pending pairing approval marker is left alone (no Discord fetch, no delete)', async () => {
+    const home = makeHome()
+    try {
+      const approved = join(home, 'state', 'approved')
+      spawnSync('mkdir', ['-p', approved])
+      const marker = join(approved, '123456789012345678')
+      writeFileSync(marker, '987654321098765432')
+      // The approvals poll runs every 5 s in non-static mode; outlive one tick.
+      const child = spawn(process.execPath, [SERVER], { env: busEnv(home), stdio: ['pipe', 'pipe', 'pipe'] })
+      let stderr = ''
+      child.stderr.on('data', d => { stderr += d })
+      await new Promise(r => setTimeout(r, 7000))
+      child.kill('SIGKILL')
+      expect(existsSync(marker)).toBe(true)
+      expect(stderr).not.toContain('approval')
+    } finally {
+      rmSync(home, { recursive: true, force: true })
+    }
+  }, 20000)
+
+  test('an unreachable broker is retried, not fatal (a broker blip must not kill the agent)', async () => {
+    const home = makeHome()
+    try {
+      const child = spawn(process.execPath, [SERVER], { env: busEnv(home), stdio: ['pipe', 'pipe', 'pipe'] })
+      let stderr = ''
+      child.stderr.on('data', d => { stderr += d })
+      await new Promise(r => setTimeout(r, 6000))
+      const alive = child.exitCode === null
+      child.kill('SIGKILL')
+      expect(alive).toBe(true)
+      expect(stderr).not.toContain('fatal')
+    } finally {
+      rmSync(home, { recursive: true, force: true })
+    }
+  }, 20000)
 
   test('no token and no bus opt-in still refuses to start', () => {
     const home = makeHome()
