@@ -188,6 +188,10 @@ describe('classifyRecipientRuntime', () => {
     expect(classifyRecipientRuntime('dual', both, both)).toBe('codex-container')
   })
 
+  test('dehazer (bus-only Claude Code session) is classified claude-code by default', () => {
+    expect(classifyRecipientRuntime('dehazer', new Set(DEFAULT_CODEX_BOTS), new Set(DEFAULT_CLAUDE_BOTS))).toBe('claude-code')
+  })
+
   test('normalizes case before lookup (canonical form is lowercase)', () => {
     expect(classifyRecipientRuntime('OHM', codex, claude)).toBe('codex-container')
     expect(classifyRecipientRuntime('Luna', codex, claude)).toBe('claude-code')

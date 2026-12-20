@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync, writeSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -223,5 +223,71 @@ describe('recordBusToolResult (what was actually published)', () => {
 
   test('transcript off means nothing happens', () => {
     expect(() => recordBusToolResult(null, 'bus_request', { ok: true, envelope: out })).not.toThrow()
+  })
+})
+
+describe('bus transcript writes (injected writer)', () => {
+  // A writer that hands each call to `step`, which decides how much really lands.
+  function harness(step: (call: number, length: number) => number | Error) {
+    const dir = tmp()
+    const path = join(dir, 't.jsonl')
+    const logs: string[] = []
+    let call = 0
+    const real = (fd: number, buf: Buffer, off: number, len: number) => writeSync(fd, buf, off, len)
+    const t = createBusTranscript(path, m => { logs.push(m) }, undefined, (fd, buf, off, len) => {
+      const r = step(call++, len)
+      if (r instanceof Error) throw r
+      return r === 0 ? 0 : real(fd, buf, off, Math.min(r, len))
+    })!
+    return { t, path, logs, raw: () => readFileSync(path, 'utf8'), done: () => { t.close(); rmSync(dir, { recursive: true, force: true }) } }
+  }
+
+  test('short writes are continued until the whole line is out', () => {
+    const h = harness(() => 7) // every write lands only 7 bytes
+    try {
+      h.t.record('in', env({ text: 'a fairly long payload that needs many short writes' }))
+      h.t.record('in', env('two'))
+      expect(lines(h.path).map(l => l.payload)).toEqual([{ text: 'a fairly long payload that needs many short writes' }, 'two'])
+      expect(h.logs).toEqual([])
+    } finally { h.done() }
+  })
+
+  test('a failure is logged once per burst, and again after a success', () => {
+    const fail = new Set([0, 1, 2, 4])
+    const h = harness(c => fail.has(c) ? Object.assign(new Error('EAGAIN'), { code: 'EAGAIN' }) : 1 << 20)
+    try {
+      h.t.record('in', env('a')) // call 0 fails -> logged
+      h.t.record('in', env('b')) // call 1 fails -> silent
+      h.t.record('in', env('c')) // call 2 fails -> silent
+      h.t.record('in', env('d')) // call 3 ok   -> burst over
+      h.t.record('in', env('e')) // call 4 fails -> logged again
+      expect(h.logs.length).toBe(2)
+      expect(h.logs[0]).toContain('EAGAIN')
+      expect(lines(h.path).map(l => l.payload)).toEqual(['d'])
+    } finally { h.done() }
+  })
+
+  test('a write with no progress is a failure, not an infinite loop', () => {
+    const h = harness(() => 0)
+    try {
+      expect(() => h.t.record('in', env('a'))).not.toThrow()
+      expect(h.logs.length).toBe(1)
+      expect(h.logs[0]).toContain('no progress')
+    } finally { h.done() }
+  })
+
+  test('a line torn mid-write is terminated so the next line stays parseable', () => {
+    // call 0: 10 bytes land; call 1: EAGAIN -> line 'a' torn. Then everything lands.
+    const h = harness(c => c === 0 ? 10 : c === 1 ? new Error('EAGAIN') : 1 << 20)
+    try {
+      h.t.record('in', env('a'))
+      h.t.record('in', env('b'))
+      h.t.record('in', env('c'))
+      const raw = h.raw().split('\n')
+      expect(raw[0].length).toBe(10) // the torn fragment, on its own line
+      expect(JSON.parse(raw[1]).payload).toBe('b')
+      expect(JSON.parse(raw[2]).payload).toBe('c')
+      expect(raw[3]).toBe('')
+    } finally { h.done() }
   })
 })

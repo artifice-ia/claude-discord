@@ -150,7 +150,7 @@ export function buildInjectionFrame(event: FleetBusSessionEvent): InjectionFrame
 /* -------------------------------------------------------------------------- */
 
 export const DEFAULT_CODEX_BOTS: readonly string[] = ['chis', 'helm', 'myc', 'ohm', 'vec']
-export const DEFAULT_CLAUDE_BOTS: readonly string[] = ['deet', 'kat', 'koi', 'luna', 'optimus']
+export const DEFAULT_CLAUDE_BOTS: readonly string[] = ['deet', 'dehazer', 'kat', 'koi', 'luna', 'optimus']
 
 export type RecipientRuntime = 'codex-container' | 'claude-code' | 'unknown'
 
