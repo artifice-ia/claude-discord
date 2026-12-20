@@ -6,7 +6,8 @@
  * this file exists so a local viewer (e.g. dehazer's bar widget, 2026-12-20) can
  * show who said what. It holds the plain text of bus traffic, so:
  *
- * - The target is opened ONCE, O_APPEND|O_CREAT|O_NOFOLLOW|O_NONBLOCK, mode 0600.
+ * - The target is opened ONCE, O_RDWR|O_APPEND|O_CREAT|O_NOFOLLOW|O_NONBLOCK, mode 0600
+ *   (read access only to check the last byte for a line torn before a restart).
  *   The descriptor must be a regular file owned by this process's uid; it is then
  *   fchmod'ed 0600 and every line is written through that same descriptor. A
  *   symlink, directory, FIFO, device or foreign-owned file is refused WITHOUT being
@@ -29,7 +30,7 @@
  *
  * Payloads are untrusted peer input: consumers must render them as plain text.
  */
-import { closeSync, constants, fchmodSync, fstatSync, openSync, writeSync } from 'node:fs'
+import { closeSync, constants, fchmodSync, fstatSync, openSync, readSync, writeSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 
 export const DEFAULT_TRANSCRIPT_PAYLOAD_CAP = 16 * 1024
@@ -102,7 +103,7 @@ export function createBusTranscript(
   try {
     fd = openSync(
       path,
-      constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+      constants.O_RDWR | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW | constants.O_NONBLOCK,
       0o600,
     )
   } catch (error) {
@@ -116,7 +117,15 @@ export function createBusTranscript(
   }
   fchmodSync(fd, 0o600)
   let failing = false
+  // A line torn before a restart: if the file does not end in a newline, the next
+  // record starts on a fresh line (Myc, PR #58).
   let torn = false
+  if (st.size > 0) {
+    const last = Buffer.alloc(1)
+    try {
+      if (readSync(fd, last, 0, 1, st.size - 1) === 1 && last[0] !== 0x0a) torn = true
+    } catch {}
+  }
   let closed = false
   return {
     path,

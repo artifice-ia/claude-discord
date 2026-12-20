@@ -290,4 +290,25 @@ describe('bus transcript writes (injected writer)', () => {
       expect(raw[3]).toBe('')
     } finally { h.done() }
   })
+
+  test('a line torn before a restart is terminated by the next session', () => {
+    const dir = tmp()
+    try {
+      const path = join(dir, 't.jsonl')
+      writeFileSync(path, '{"ts":"x","dir":"in","payl')
+      const t = createBusTranscript(path, () => {})!
+      t.record('in', env('after'))
+      t.close()
+      const raw = readFileSync(path, 'utf8').split('\n')
+      expect(raw[0]).toBe('{"ts":"x","dir":"in","payl')
+      expect(JSON.parse(raw[1]).payload).toBe('after')
+      // and a clean file gets no blank line
+      const t2 = createBusTranscript(path, () => {})!
+      t2.record('in', env('next'))
+      t2.close()
+      expect(readFileSync(path, 'utf8').split('\n').filter(l => l === '').length).toBe(1)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
 })
