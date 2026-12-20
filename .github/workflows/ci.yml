@@ -17,7 +17,7 @@ concurrency:
 jobs:
   test:
     name: bun test
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # yugo fleet-bus clock is qualified for glibc 2.39 + Bun 1.3.12 only (SPEC-26 §1a.2); ubuntu-latest moved to glibc 2.43
     steps:
       - uses: actions/checkout@v4
 
@@ -37,7 +37,7 @@ jobs:
 
   typecheck:
     name: tsc --noEmit
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # yugo fleet-bus clock is qualified for glibc 2.39 + Bun 1.3.12 only (SPEC-26 §1a.2); ubuntu-latest moved to glibc 2.43
     steps:
       - uses: actions/checkout@v4
 

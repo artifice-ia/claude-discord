@@ -1,6 +1,6 @@
 {
   "name": "artifice-discord",
-  "version": "0.11.1",
+  "version": "0.12.0",
   "license": "Apache-2.0",
   "type": "module",
   "bin": "./server.ts",
@@ -11,7 +11,6 @@
   },
   "dependencies": {
     "@artifice-ia/fleet-bus": "github:bazfer/yugo#8b8d0fd8203c7e63d63133ee5ac3bac3da1ae46b",
-    "@discordjs/opus": "^0.9.0",
     "@discordjs/voice": "^0.19.2",
     "@modelcontextprotocol/sdk": "^1.0.0",
     "discord.js": "^14.14.0",
@@ -26,5 +25,8 @@
     "@types/bun": "~1.3.0",
     "@types/node": "^26.6.2",
     "typescript": "^7.0.2"
+  },
+  "optionalDependencies": {
+    "@discordjs/opus": "^0.11.0"
   }
 }

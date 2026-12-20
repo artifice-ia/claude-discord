@@ -145,6 +145,31 @@ the existing Discord path running unchanged.
 | `FLEET_CODEX_BOTS` | `chis,helm,myc,ohm,vec` | Comma-separated peer bots whose runtime is `codex-container` (recognizes `<BUS>` extract prose). Sets `bus_request`'s `text_message` reply-hint routing. |
 | `FLEET_CLAUDE_BOTS` | `deet,kat,koi,luna,optimus` | Comma-separated peer bots whose runtime is Claude Code (replies via the `bus_reply` MCP tool). Recipients absent from both lists get a protocol-neutral hint. |
 
+### Bus-only mode
+
+For an agent whose only peer surface is the fleet bus, such as a workstation
+session with no Discord bot of its own: leave `DISCORD_BOT_TOKEN` unset and set
+`FLEET_BUS_DISABLED=0`. The plugin then:
+
+- never logs in to Discord;
+- lists and accepts only the bus tools (`bus_request`, `bus_reply`, `bus_status`,
+  `bus_history`); a Discord tool called anyway is refused with an error;
+- declares `claude/channel` (so bus frames are injected into the session) but
+  **not** `claude/channel/permission` — the permission relay authenticates the
+  replier through Discord, which bus-only mode does not have;
+- exits non-zero if the bus cannot start (invalid `FLEET_BUS_USER`, unreadable
+  token file, storage refusal). With no Discord either, a silently dead bus
+  would leave a process with no surface at all.
+- exits non-zero if the bus supervisor ends on its own (an unrecoverable
+  `run()` rejection). A deliberate shutdown never triggers this.
+- keeps retrying an unreachable broker, as in Discord mode: a broker blip or a
+  restart must not kill the agent, so connect failures are never fatal;
+- does not poll the pairing `approved/` directory, which needs a Discord client.
+
+Without a token and without `FLEET_BUS_DISABLED=0`, startup still refuses.
+Inbound frames still need the session started with
+`--dangerously-load-development-channels plugin:artifice-discord@artifice-discord`.
+
 The module subscribes to the bot's request, result, and status subjects and
 publishes a process heartbeat every 30 seconds (configurable). Incoming
 envelopes are validated for the v1 envelope schema, allowlisted sender claim,
