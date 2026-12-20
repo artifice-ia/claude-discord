@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.13.0
+
+- Optional bus transcript (`FLEET_BUS_TRANSCRIPT_PATH`, off by default): a 0600 JSONL record of accepted inbound and published outbound envelopes, with sender claim, routing, and payload capped at 16 KB. The audit log stays metadata-only. For local viewers such as dehazer's bus widget.
+
 ## 0.12.0
 
 - Bus-only mode: with `DISCORD_BOT_TOKEN` unset and `FLEET_BUS_DISABLED=0`, the plugin skips the Discord login, lists and accepts only the bus tools, and declares the channel capability without the Discord-authenticated permission relay. A bus that cannot start is fatal in this mode. Without a token and without the bus opt-in, startup still refuses. For bus-only agents such as Fernando's workstation session (dehazer).
