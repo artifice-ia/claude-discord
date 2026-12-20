@@ -60,6 +60,7 @@ import {
   readOptionalStringArray,
   readRequiredUnknown,
 } from './src/args-validation'
+import { createBusTranscript, recordBusToolResult, type BusTranscript } from './src/bus-transcript'
 
 const VOICE_TRANSCRIPT_USER_NAME = 'User'
 const SLASH_COMMAND_VOICE_USER_NAME = 'the configured user'
@@ -915,10 +916,18 @@ mcp.setRequestHandler(CallToolRequestSchema, async req => {
           payload = appendReplyHint(payload, hint)
         }
         const result = await fleetBus.bus.request({ to, kind, payload, wait, timeoutMs, force })
+        recordBusToolResult(busTranscript, 'bus_request', result)
         return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] }
       }
       case 'bus_reply': {
-        return handleBusReply(args, fleetBus?.bus ?? null)
+        const replied = handleBusReply(args, fleetBus?.bus ?? null)
+        if (!replied.isError && busTranscript) {
+          try {
+            const first = replied.content?.[0]
+            if (first && first.type === 'text') recordBusToolResult(busTranscript, 'bus_reply', JSON.parse(first.text))
+          } catch {}
+        }
+        return replied
       }
       case 'bus_status': {
         if (!fleetBus) {
@@ -954,6 +963,7 @@ mcp.setRequestHandler(CallToolRequestSchema, async req => {
 await mcp.connect(new StdioServerTransport())
 
 let fleetBus: BusRuntime | undefined
+let busTranscript: BusTranscript | null = null
 
 // Register teardown before any optional network await. stdin EOF is not
 // replayed, so registering after a slow NATS connect can leave a zombie.
@@ -966,7 +976,7 @@ function shutdown(): void {
   setTimeout(() => process.exit(0), 2000)
   void Promise.allSettled([
     Promise.resolve(client.destroy()),
-    fleetBus?.stop() ?? Promise.resolve(),
+    (fleetBus?.stop() ?? Promise.resolve()).finally(() => busTranscript?.close()),
   ]).finally(() => process.exit(0))
 }
 process.stdin.on('end', shutdown)
@@ -1082,6 +1092,16 @@ if (process.env.FLEET_BUS_DISABLED === '0') {
       fatalStorage(String(error))
     }
     const peerRuntimes = parseFleetPeerRuntimes(process.env)
+    try {
+      busTranscript = createBusTranscript(
+        process.env.FLEET_BUS_TRANSCRIPT_PATH,
+        message => process.stderr.write(`artifice-discord: ${message}\n`),
+      )
+    } catch (error) {
+      process.stderr.write(`artifice-discord: fatal FleetBus config error: ${String(error)}\n`)
+      process.exit(1)
+    }
+    if (busTranscript) process.stderr.write(`artifice-discord: bus transcript on: ${busTranscript.path}\n`)
     // FleetBus is optional: never hold Discord startup behind a network await.
     void (async () => {
       try {
@@ -1115,7 +1135,7 @@ if (process.env.FLEET_BUS_DISABLED === '0') {
               process.exit(1)
             }
             : undefined,
-          injectIntoSession: async (frame, _event) => {
+          injectIntoSession: async (frame, event) => {
             await mcp.notification({
               method: 'notifications/claude/channel',
               params: {
@@ -1123,6 +1143,7 @@ if (process.env.FLEET_BUS_DISABLED === '0') {
                 meta: frame.meta,
               },
             })
+            busTranscript?.record('in', event.envelope, { req_id: event.reqId, unsolicited: event.unsolicited })
           },
         }
         const candidate = new BusRuntime(runtimeConfig)
