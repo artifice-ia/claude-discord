@@ -29,6 +29,7 @@
 // runs as a sub-discriminator INSIDE the origin.kind==='channel' branch only.
 //
 //   origin.kind === 'channel'           → channel plugin injection.
+//                                          another origin.server → { class:'human', evidence:'structural' }  ← NO channel field
 //                                          fleet-bus text → { class:'harness', evidence:'structural' }
 //                                          else           → { class:'human',   evidence:'structural', channel:'discord' }
 //   origin.kind === 'task-notification' → { class:'harness', evidence:'structural' }
@@ -83,6 +84,8 @@
 //
 // See scripts/classify-census.cjs to verify distribution over a real transcript.
 
+const DISCORD_SERVER = 'plugin:artifice-discord:artifice-discord';
+
 function getEntryText(content) {
   if (typeof content === 'string') return content;
   if (Array.isArray(content)) return content.filter(c => c && c.type === 'text').map(c => c.text).join('');
@@ -125,6 +128,11 @@ function classifyEntry(entry) {
   const originKind = entry.origin?.kind;
 
   if (originKind === 'channel') {
+    // Another channel plugin (origin.server is set by the runtime, like origin.kind). A person may
+    // well be asking, but not on Discord: no channel field, so it is never a trigger, and it lands in
+    // unknownEntries, so the forwarder can't post an answer meant for that channel to Discord.
+    const server = entry.origin.server;
+    if (server && server !== DISCORD_SERVER) return { class: 'human', evidence: 'structural' };
     // Provenance proven by origin.kind. Text is a sub-discriminator only.
     const tagAttrs = text.match(/<channel\s([^>]*)>/)?.[1] ?? '';
     if (tagAttrs.includes('source="fleet-bus"')) {

@@ -537,3 +537,17 @@ test('old-transcript Discord (no origin): guard blocks, forwarder refuses (textu
   expect(JSON.parse(run(guard).stdout).decision).toBe('block')
   expect(run(forward, { transcript_path: session }, true).requests).toEqual([])
 })
+
+for (const fixture of ['other-channel-only', 'replied-then-other-channel']) {
+  test(`a turn from another channel plugin is not an unanswered Discord message: ${fixture}`, () => {
+    loadFixture(fixture)
+    expect(run(guard).stdout).toBe('')
+    expect(run(forward, { transcript_path: session, stop_hook_active: true }).requests).toEqual([])
+  })
+}
+
+test('an older unanswered Discord message still counts, but an answer for another channel is never posted to Discord', () => {
+  loadFixture('discord-then-other-channel')
+  expect(JSON.parse(run(guard).stdout).decision).toBe('block')
+  expect(run(forward, { transcript_path: session, stop_hook_active: true }).requests).toEqual([])
+})
