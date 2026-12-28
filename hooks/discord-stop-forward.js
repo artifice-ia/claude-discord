@@ -16,7 +16,7 @@ const { createHash } = require('crypto')
 const { request } = require('https')
 const { join } = require('path')
 const { homedir } = require('os')
-const { discordReplyState } = require('./discord-reply-state')
+const { discordReplyState, whyNotForward } = require('./discord-reply-state')
 
 const claudeDir = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')
 const personaPath = join(claudeDir, 'persona.md')
@@ -199,6 +199,12 @@ process.stdin.on('end', async () => {
   // Log the refusal: a silent gate is indistinguishable from the feature being broken.
   if (unknownEntries.length > 0) {
     console.error(`[discord-stop-forward] refusing to forward: ${unknownEntries.length} unknown ${unknownEntries.length === 1 ? 'entry' : 'entries'} in window (indices: ${unknownEntries.join(', ')})`)
+    process.exit(0)
+  }
+
+  const refused = whyNotForward(entries, triggerIdx)
+  if (refused) {
+    console.error(`[discord-stop-forward] refusing to forward: ${refused}`)
     process.exit(0)
   }
 

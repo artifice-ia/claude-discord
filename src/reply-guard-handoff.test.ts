@@ -551,3 +551,36 @@ test('an older unanswered Discord message still counts, but an answer for anothe
   expect(JSON.parse(run(guard).stdout).decision).toBe('block')
   expect(run(forward, { transcript_path: session, stop_hook_active: true }).requests).toEqual([])
 })
+
+// Each case ends on the same private text. The control proves that without the extra entry it IS sent.
+{
+  const D = 'plugin:artifice-discord:artifice-discord'
+  const channel = (server: string | undefined, text: string) => ({ type: 'user', origin: { kind: 'channel', server }, message: { content: text } })
+  const asked = `<channel source="${D}" chat_id="123" user="fernando">deploy ok?</channel>`
+  const discord = channel(D, asked)
+  const noted = '<channel source="momento" note_id="45">private</channel>'
+  const momento = channel('momento', noted)
+  const queued = (prompt: string, origin?: unknown) => ({ type: 'attachment', attachment: { type: 'queued_command', prompt, commandMode: 'prompt', origin } })
+  const use = (name: string) => ({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't', name, input: {} }] } })
+  const text = { type: 'assistant', message: { usage: { input_tokens: 100 }, content: [{ type: 'text', text: 'closing text' }] } }
+  const reply = use('mcp__momento__reply')
+  const cases: [string, unknown[], number][] = [
+    ['control: Discord alone', [discord, text], 1],
+    ['control: a bus frame mid-turn', [discord, queued('x', { kind: 'channel', server: D }), text], 1],
+    ['Momento, then Discord', [momento, discord, reply, text], 0],
+    ['Momento mid-turn', [discord, queued(noted, { kind: 'channel', server: 'momento' }), text], 0],
+    ['Momento mid-turn before Discord', [queued(noted, { kind: 'channel', server: 'momento' }), discord, text], 0],
+    ['only a Momento reply', [discord, reply, text], 0],
+    ['typed in the terminal mid-turn', [discord, queued('private', { kind: 'human' }), text], 0],
+    ['typed mid-turn, no origin', [discord, queued('private'), text], 0],
+    ['no origin.server', [channel(undefined, asked), text], 0],
+    ['empty origin.server', [channel('', asked), text], 0],
+  ]
+  for (const [what, entries, sent] of cases) {
+    test(`forwarding on mixed turns: ${what}`, () => {
+      writeFileSync(session, entries.map(e => JSON.stringify(e)).join('\n') + '\n')
+      expect(JSON.parse(run(guard).stdout).decision).toBe('block')
+      expect(run(forward, { transcript_path: session, stop_hook_active: true }).requests.length).toBe(sent)
+    })
+  }
+}

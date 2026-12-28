@@ -2,7 +2,7 @@
 
 ## 0.13.2
 
-- The reply guard and the Stop forwarder no longer take messages from other channel plugins (such as Momento) for Discord messages. The guard blocked the end of every such turn with "A Discord message is unanswered". They are told apart by `origin.server`, which Claude Code sets. An answer meant for another channel is never forwarded to Discord.
+- The reply guard and the Stop forwarder no longer take messages from other channel plugins (such as Momento) for Discord messages. The guard blocked the end of every such turn with "A Discord message is unanswered". They are told apart by `origin.server`, which Claude Code sets. The forwarder stays silent in any session where another channel took part, in either order, including messages that arrive mid-turn (Claude Code records those as `queued_command` attachments, which it used to miss). It also needs `origin.server` to prove that the trigger came from Discord, and stays silent when something was typed in the terminal during the turn.
 
 ## 0.13.1
 
