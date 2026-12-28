@@ -29,6 +29,7 @@
 // runs as a sub-discriminator INSIDE the origin.kind==='channel' branch only.
 //
 //   origin.kind === 'channel'           → channel plugin injection.
+//                                          another origin.server → { class:'human', evidence:'structural' }  ← NO channel field
 //                                          fleet-bus text → { class:'harness', evidence:'structural' }
 //                                          else           → { class:'human',   evidence:'structural', channel:'discord' }
 //   origin.kind === 'task-notification' → { class:'harness', evidence:'structural' }
@@ -83,6 +84,9 @@
 //
 // See scripts/classify-census.cjs to verify distribution over a real transcript.
 
+const DISCORD_SERVER = 'plugin:artifice-discord:artifice-discord';
+const DISCORD_REPLY = 'mcp__plugin_artifice-discord_artifice-discord__reply';
+
 function getEntryText(content) {
   if (typeof content === 'string') return content;
   if (Array.isArray(content)) return content.filter(c => c && c.type === 'text').map(c => c.text).join('');
@@ -125,6 +129,11 @@ function classifyEntry(entry) {
   const originKind = entry.origin?.kind;
 
   if (originKind === 'channel') {
+    // Another channel plugin (origin.server is set by the runtime, like origin.kind). A person may
+    // well be asking, but not on Discord: no channel field, so it is never a trigger, and it lands in
+    // unknownEntries, so the forwarder can't post an answer meant for that channel to Discord.
+    const server = entry.origin.server;
+    if (server && server !== DISCORD_SERVER) return { class: 'human', evidence: 'structural' };
     // Provenance proven by origin.kind. Text is a sub-discriminator only.
     const tagAttrs = text.match(/<channel\s([^>]*)>/)?.[1] ?? '';
     if (tagAttrs.includes('source="fleet-bus"')) {
@@ -278,4 +287,27 @@ function discordReplyState(sessionFile, entries) {
   return { status: 'discord_no_reply', key, triggerIdx: lastDiscordIdx, unknownEntries };
 }
 
-module.exports = { discordReplyState, classifyEntry, isGenuineHumanTurn, isStopHookFeedback, isBusFrame, isHarnessEntry };
+// Why this session's closing text must not be forwarded to Discord automatically, or null.
+//
+// Once another channel has taken part, in any order, nothing here can prove whom a closing text is
+// for, so the whole transcript counts, not only the part after the trigger. What is lost is only the
+// fallback: the guard still asks for an explicit reply.
+//
+// A message that arrives in the middle of a turn is not a user entry: Claude Code records it as an
+// attachment of type queued_command, with its own origin.
+function whyNotForward(entries, triggerIdx) {
+  if (entries[triggerIdx]?.origin?.server !== DISCORD_SERVER) return 'the trigger is not proven to come from Discord';
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i];
+    const queued = e.type === 'attachment' && e.attachment?.type === 'queued_command' ? e.attachment : null;
+    const origin = queued ? queued.origin : e.origin;
+    if (origin?.kind === 'channel' && origin.server !== DISCORD_SERVER) return `another channel took part (index ${i})`;
+    // Typed in the terminal while the Discord turn was running.
+    if (queued && i > triggerIdx && origin?.kind !== 'channel' && origin?.kind !== 'task-notification') return `other input arrived during the turn (index ${i})`;
+    const c = e.type === 'assistant' ? e.message?.content : null;
+    if (Array.isArray(c) && c.some(x => x && x.type === 'tool_use' && /^mcp__.+__reply$/.test(x.name) && x.name !== DISCORD_REPLY)) return `a reply went to another channel (index ${i})`;
+  }
+  return null;
+}
+
+module.exports = { whyNotForward, discordReplyState, classifyEntry, isGenuineHumanTurn, isStopHookFeedback, isBusFrame, isHarnessEntry };

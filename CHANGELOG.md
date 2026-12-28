@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.13.2
+
+- The reply guard and the Stop forwarder no longer take messages from other channel plugins (such as Momento) for Discord messages. The guard blocked the end of every such turn with "A Discord message is unanswered". They are told apart by `origin.server`, which Claude Code sets. The forwarder stays silent in any session where another channel took part, in either order, including messages that arrive mid-turn (Claude Code records those as `queued_command` attachments, which it used to miss). It also needs `origin.server` to prove that the trigger came from Discord, and stays silent when something was typed in the terminal during the turn.
+
 ## 0.13.1
 
 - Bus transcript writes each line whole: short writes on the nonblocking descriptor are continued, a write that makes no progress is a failure (not a spin), and a line torn by a mid-line failure (or left torn before a restart, detected from the last byte at open) is terminated so the next line stays parseable. Tests drive these through an injected writer, including log-once-per-burst (Myc, PR #57 follow-up).
