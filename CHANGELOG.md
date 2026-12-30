@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.13.4
+
+- The context tracker counts all models of the 5 family against 400k, the size Claude Code compacts them at by default (it was 1M for all but claude-opus-5-5).
+
 ## 0.13.3
 
 - The context tracker knows that claude-opus-5-5 has a 400k window. The `claude-opus-5` prefix gave it 1M, so the ctx % in the footer read 2.5 times too low (21% where `/context` said 54%).
