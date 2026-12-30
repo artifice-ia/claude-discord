@@ -132,9 +132,9 @@ export function buildInjectionFrame(event: FleetBusSessionEvent): InjectionFrame
 /* to know which reply channel it should use back to us. The routing splits    */
 /* by peer runtime:                                                            */
 /*                                                                             */
-/*  - codex-container peers (chis/helm/myc/ohm/vec by default) extract         */
+/*  - codex-container peers (chis/helm/myc/ohm by default) extract         */
 /*    `<BUS to='<us>' kind='result'>` prose via codex-container's `bus.py`.   */
-/*  - Claude Code peers (deet/kat/koi/luna/optimus by default) publish via     */
+/*  - Claude Code peers (deet/kat/koi/luna/optimus/vec by default) publish via     */
 /*    the `bus_reply` MCP tool exposed by this same plugin.                    */
 /*  - Unknown recipient runtimes get a protocol-neutral instruction — no wire  */
 /*    discipline the plugin can guarantee.                                     */
@@ -149,8 +149,8 @@ export function buildInjectionFrame(event: FleetBusSessionEvent): InjectionFrame
 /* adapter concern, not a wire concern.                                        */
 /* -------------------------------------------------------------------------- */
 
-export const DEFAULT_CODEX_BOTS: readonly string[] = ['chis', 'helm', 'myc', 'ohm', 'vec']
-export const DEFAULT_CLAUDE_BOTS: readonly string[] = ['deet', 'dehazer', 'kat', 'koi', 'luna', 'optimus']
+export const DEFAULT_CODEX_BOTS: readonly string[] = ['chis', 'helm', 'myc', 'ohm']
+export const DEFAULT_CLAUDE_BOTS: readonly string[] = ['deet', 'dehazer', 'kat', 'koi', 'luna', 'optimus', 'vec']
 
 export type RecipientRuntime = 'codex-container' | 'claude-code' | 'unknown'
 

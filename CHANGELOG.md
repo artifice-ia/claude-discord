@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.13.4
+
+- `vec` moves from the default `FLEET_CODEX_BOTS` to `FLEET_CLAUDE_BOTS`: Vec now runs Claude Code, so text messages to Vec carry the `bus_reply` hint instead of the `<BUS>` one.
+
 ## 0.13.3
 
 - The context tracker knows that claude-opus-5-5 has a 400k window. The `claude-opus-5` prefix gave it 1M, so the ctx % in the footer read 2.5 times too low (21% where `/context` said 54%).
