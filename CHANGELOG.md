@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.13.3
+
+- The context tracker knows that claude-opus-5-5 has a 400k window. The `claude-opus-5` prefix gave it 1M, so the ctx % in the footer read 2.5 times too low (21% where `/context` said 54%).
+
 ## 0.13.2
 
 - The reply guard and the Stop forwarder no longer take messages from other channel plugins (such as Momento) for Discord messages. The guard blocked the end of every such turn with "A Discord message is unanswered". They are told apart by `origin.server`, which Claude Code sets. The forwarder stays silent in any session where another channel took part, in either order, including messages that arrive mid-turn (Claude Code records those as `queued_command` attachments, which it used to miss). It also needs `origin.server` to prove that the trigger came from Discord, and stays silent when something was typed in the terminal during the turn.

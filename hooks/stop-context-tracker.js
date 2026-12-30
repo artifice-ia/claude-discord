@@ -25,6 +25,9 @@ const MODEL_CONTEXT_WINDOWS = {
   "claude-opus-4-8":        1_000_000,
   "claude-opus-4-6":        1_000_000,
   "claude-opus-4-5":        200_000,
+  // Exact entry before the "claude-opus-5" prefix: /context in a claude-opus-5-5 session
+  // reports a 400k window (2026-12-30), and the prefix gave 1M, so ctx % read 2.5x too low.
+  "claude-opus-5-5":        400_000,
   "claude-opus-5":          1_000_000,
   "claude-sonnet-5":        1_000_000,
   "claude-sonnet-4-6":      1_000_000,
