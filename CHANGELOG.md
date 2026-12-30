@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.13.5
+
+- `vec` moves from the default `FLEET_CODEX_BOTS` to `FLEET_CLAUDE_BOTS`: Vec now runs Claude Code, so text messages to Vec carry the `bus_reply` hint instead of the `<BUS>` one.
+
 ## 0.13.4
 
 - The context tracker counts all models of the 5 family against 400k, the size Claude Code compacts them at by default (it was 1M for all but claude-opus-5-5).

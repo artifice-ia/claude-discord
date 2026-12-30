@@ -300,7 +300,8 @@ describe('parseFleetPeerRuntimes (env → codex/claude sets)', () => {
     // arch review. If a new codex bot lands and this test regresses, update
     // DEFAULT_CODEX_BOTS AND vault/infra/fleet-manifest.yaml together.
     expect(codexBots.has('ohm')).toBe(true)
-    expect(codexBots.has('vec')).toBe(true)
+    expect(codexBots.has('vec')).toBe(false)
+    expect(claudeBots.has('vec')).toBe(true) // a Claude Code session since the turn of the year 2026/27
     expect(claudeBots.has('deet')).toBe(true)
     expect(claudeBots.has('luna')).toBe(true)
   })
